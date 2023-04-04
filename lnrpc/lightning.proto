@@ -4181,6 +4181,11 @@ message Invoice {
     Note: Output only, don't specify for creating an invoice.
     */
     OfferInvoiceDetail bolt12_detail = 32;
+
+    /*
+    The minimum number of hop hints to include in this invoice.
+    */
+    int32 min_hop_hints = 1000;
 }
 
 message OfferInvoiceDetail {

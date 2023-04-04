@@ -13141,7 +13141,10 @@ type Invoice struct {
 	//when its HTLCs are final. The node stores an unpaid invoice only when
 	//CancelInvoice cancels it.
 	//Note: Output only, don't specify for creating an invoice.
-	Bolt12Detail  *OfferInvoiceDetail `protobuf:"bytes,32,opt,name=bolt12_detail,json=bolt12Detail,proto3" json:"bolt12_detail,omitempty"`
+	Bolt12Detail *OfferInvoiceDetail `protobuf:"bytes,32,opt,name=bolt12_detail,json=bolt12Detail,proto3" json:"bolt12_detail,omitempty"`
+	//
+	//The minimum number of hop hints to include in this invoice.
+	MinHopHints   int32 `protobuf:"varint,1000,opt,name=min_hop_hints,json=minHopHints,proto3" json:"min_hop_hints,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -13393,6 +13396,13 @@ func (x *Invoice) GetBolt12Detail() *OfferInvoiceDetail {
 		return x.Bolt12Detail
 	}
 	return nil
+}
+
+func (x *Invoice) GetMinHopHints() int32 {
+	if x != nil {
+		return x.MinHopHints
+	}
+	return 0
 }
 
 type OfferInvoiceDetail struct {
@@ -20268,7 +20278,7 @@ const file_lightning_proto_rawDesc = "" +
 	"\fsettle_index\x18\x02 \x01(\x04R\vsettleIndex\x12\x1f\n" +
 	"\vsettle_time\x18\x03 \x01(\x03R\n" +
 	"settleTime\x12\"\n" +
-	"\ramt_paid_msat\x18\x05 \x01(\x03R\vamtPaidMsat\"\xad\v\n" +
+	"\ramt_paid_msat\x18\x05 \x01(\x03R\vamtPaidMsat\"\xd2\v\n" +
 	"\aInvoice\x12\x12\n" +
 	"\x04memo\x18\x01 \x01(\tR\x04memo\x12\x1d\n" +
 	"\n" +
@@ -20309,7 +20319,8 @@ const file_lightning_proto_rawDesc = "" +
 	"is_blinded\x18\x1d \x01(\bR\tisBlinded\x12H\n" +
 	"\x13blinded_path_config\x18\x1e \x01(\v2\x18.lnrpc.BlindedPathConfigR\x11blindedPathConfig\x12+\n" +
 	"\x11preimage_released\x18\x1f \x01(\bR\x10preimageReleased\x12>\n" +
-	"\rbolt12_detail\x18  \x01(\v2\x19.lnrpc.OfferInvoiceDetailR\fbolt12Detail\x1aK\n" +
+	"\rbolt12_detail\x18  \x01(\v2\x19.lnrpc.OfferInvoiceDetailR\fbolt12Detail\x12#\n" +
+	"\rmin_hop_hints\x18\xe8\a \x01(\x05R\vminHopHints\x1aK\n" +
 	"\rFeaturesEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\rR\x03key\x12$\n" +
 	"\x05value\x18\x02 \x01(\v2\x0e.lnrpc.FeatureR\x05value:\x028\x01\x1aZ\n" +
