@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"os"
 	"path/filepath"
+	"strconv"
 	"testing"
 
 	"github.com/btcsuite/btclog/v2"
@@ -147,7 +148,7 @@ func TestSQLiteWalletProbeRejectsDirtySchemaError(t *testing.T) {
 			t.Context(), wallet.DBBackendSQLite, walletPath,
 		)
 		require.ErrorIs(t, err, ErrDirtyNativeSQLWallet)
-		require.ErrorContains(t, err, walletPath)
+		require.ErrorContains(t, err, strconv.Quote(walletPath))
 		require.ErrorContains(t, err, "delete that file")
 
 		_, err = resolveSqliteWalletConfig(
