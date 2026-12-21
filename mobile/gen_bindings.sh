@@ -68,12 +68,17 @@ for file in ../lnrpc/**/*.proto
 do
     DIRECTORY=$(dirname ${file})
     tag=$(basename ${DIRECTORY})
-    build_tags="// +build $tag"
+    # lnd 0.22 builds these servers unconditionally and dropped their RPC tags.
+    case "$tag" in
+        routerrpc|verrpc|wtclientrpc) build_tag=mobile ;;
+        *) build_tag=$tag ;;
+    esac
+    build_tags="// +build $build_tag"
     lis="lightningLis"
 
     opts="package_name=$pkg,target_package=$target_pkg/$tag,build_tags=$build_tags,api_prefix=$use_prefix,defaultlistener=$lis,cgo=1"
 
-    echo "Generating mobile protos from ${file}, with build tag ${tag}"
+    echo "Generating mobile protos from ${file}, with build tag ${build_tag}"
 
     protoc -I/usr/local/include -I. \
            -I../lnrpc \
