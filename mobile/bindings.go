@@ -21,6 +21,13 @@ import (
 // attempted to be started at once.
 var lndStarted int32
 
+// stopShutdownInterceptor requests a graceful shutdown of the signal
+// interceptor and waits until its goroutine has fully exited.
+func stopShutdownInterceptor(interceptor signal.Interceptor) {
+	interceptor.RequestShutdown()
+	<-interceptor.ShutdownChannel()
+}
+
 // Start starts lnd in a new goroutine.
 //
 // extraArgs can be used to pass command line arguments to lnd that will
@@ -80,6 +87,7 @@ func Start(extraArgs string, rpcReady Callback) {
 	// line options. This function will also set up logging properly.
 	loadedConfig, err := lnd.LoadConfig(shutdownInterceptor)
 	if err != nil {
+		stopShutdownInterceptor(shutdownInterceptor)
 		atomic.StoreInt32(&lndStarted, 0)
 		_, _ = fmt.Fprintln(os.Stderr, err)
 		rpcReady.OnError(err)
