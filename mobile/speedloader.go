@@ -12,13 +12,12 @@ import (
 	"io/ioutil"
 	"net/http"
 	"os"
-	"path"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/andybalholm/brotli"
-	"github.com/breez/breez/refcount"
 	"github.com/btcsuite/btcwallet/walletdb/bdb"
 	"github.com/gabstv/go-bsdiff/pkg/bspatch"
 	"github.com/lightningnetwork/lnd/channeldb"
@@ -30,15 +29,10 @@ import (
 	"go.etcd.io/bbolt"
 )
 
-const (
-	directoryPattern = "data/graph/{{network}}/"
-)
-
 var (
 	ErrMissingPolicyError = errors.New("missing channel policy")
-	serviceRefCounter     refcount.ReferenceCountable
-	chanDB                *channeldb.DB
-	graphDB               *graphdb.ChannelGraph
+	serviceMu             sync.Mutex
+	services              = make(map[string]*speedloaderService)
 	bucketsToCopy         = map[string]struct{}{
 		"graph-edge": {},
 		"graph-node": {},
@@ -89,9 +83,26 @@ func (l *Logger) Close() error {
 	return l.file.Close()
 }
 
-func createService(workingDir string, log *Logger) (*channeldb.DB, *graphdb.ChannelGraph, error) {
-	var err error
-	graphDir := path.Join(workingDir, strings.Replace(directoryPattern, "{{network}}", "mainnet", -1))
+// Overlapping gossip syncs for the same directory share one Bolt database.
+// Hold serviceMu through open and final close so a new caller never races
+// the previous owner's file lock.
+type speedloaderService struct {
+	dir   string
+	db    *channeldb.DB
+	graph *graphdb.ChannelGraph
+	refs  int
+}
+
+func acquireService(workingDir string, log *Logger) (*speedloaderService, error) {
+	graphDir := filepath.Join(workingDir, "data", "graph", "mainnet")
+	serviceMu.Lock()
+	defer serviceMu.Unlock()
+
+	if service := services[graphDir]; service != nil {
+		service.refs++
+		return service, nil
+	}
+
 	log.Println("creating shared channeldb service.")
 
 	backend, err := kvdb.GetBoltBackend(&kvdb.BoltBackendConfig{
@@ -103,49 +114,55 @@ func createService(workingDir string, log *Logger) (*channeldb.DB, *graphdb.Chan
 	})
 	if err != nil {
 		log.Printf("unable to create kvdb backend: %v", err)
-		return nil, nil, err
+		return nil, err
 	}
 
 	chanDB, err := channeldb.CreateWithBackend(backend)
 	if err != nil {
 		log.Printf("unable to create channeldb: %v", err)
 		backend.Close()
-		return nil, nil, err
+		return nil, err
 	}
 
 	graphKVStore, err := graphdb.NewKVStore(backend)
 	if err != nil {
 		log.Printf("unable to create graph KVStore: %v", err)
 		chanDB.Close()
-		backend.Close()
-		return nil, nil, err
+		return nil, err
 	}
 
 	graphDB, err := graphdb.NewChannelGraph(graphKVStore)
 	if err != nil {
 		log.Printf("unable to create graphdb: %v", err)
 		chanDB.Close()
-		backend.Close()
-		return nil, nil, err
+		return nil, err
 	}
 
+	service := &speedloaderService{
+		dir:   graphDir,
+		db:    chanDB,
+		graph: graphDB,
+		refs:  1,
+	}
+	services[graphDir] = service
 	log.Println("channeldb and graphdb were opened successfully")
-	return chanDB, graphDB, err
+	return service, nil
 }
 
-func release() error {
-	if graphDB != nil {
-		graphDB.Stop()
-	}
-	return chanDB.Close()
-}
+func (s *speedloaderService) release() error {
+	serviceMu.Lock()
+	defer serviceMu.Unlock()
 
-func newService(workingDir string, log *Logger) (db *channeldb.DB, graph *graphdb.ChannelGraph, rel refcount.ReleaseFunc, err error) {
-	chanDB, graphDB, err = createService(workingDir, log)
-	if err != nil {
-		return nil, nil, nil, err
+	if s.refs == 0 {
+		return errors.New("speedloader service already released")
 	}
-	return chanDB, graphDB, release, err
+	s.refs--
+	if s.refs > 0 {
+		return nil
+	}
+
+	delete(services, s.dir)
+	return errors.Join(s.graph.Stop(), s.db.Close())
 }
 
 func walkBucket(b *bbolt.Bucket, keypath [][]byte, k, v []byte, seq uint64, fn walkFunc, skip skipFunc, log *Logger) error {
@@ -782,30 +799,14 @@ func GossipSync(serviceUrl string, cacheDir string, dataDir string, networkType 
 			log.Printf("download checksum verification took %s", checksumVerifyDur)
 		}
 		// open channel.db as dest
-		service, release, err := serviceRefCounter.Get(
-			func() (interface{}, refcount.ReleaseFunc, error) {
-				chanDB, graphDB, rel, err := newService(dataDir, log)
-				if err != nil {
-					return nil, nil, err
-				}
-				// Return a struct containing both databases
-				return struct {
-					chanDB  *channeldb.DB
-					graphDB *graphdb.ChannelGraph
-				}{chanDB, graphDB}, rel, nil
-			},
-		)
+		service, err := acquireService(dataDir, log)
 		if err != nil {
 			callback.OnError(err)
 			return
 		}
-		defer release()
-		serviceStruct := service.(struct {
-			chanDB  *channeldb.DB
-			graphDB *graphdb.ChannelGraph
-		})
-		destDB := serviceStruct.chanDB
-		destGraphDB := serviceStruct.graphDB
+		defer service.release()
+		destDB := service.db
+		destGraphDB := service.graph
 		// temporarily copy dgraph to usage dir
 		copyStart := time.Now()
 		err = copyFile(dgraphPath, usagePath, log)
